@@ -1,180 +1,8 @@
-// import { test, expect } from '@playwright/test';
-
-// const BAD = /deal|offer|most liked/i;
-// const NOT_CATEGORY = /^(log ?in|sign ?(in|up)|pick ?up|delivery|dine ?in|call|directions|hours|book|home|contact|about|cart|open cart|checkout|skip|add|x add|confirm|today|tomorrow|search|close|menu|schedule|more info|pizza boys|lunch\/dinner|merchandise)/i;
-// const TIME = /\d{1,2}:\d{2}\s?[ap]m/i;
-
-// // Polls instead of waitFor, so a missing optional element is not shown as a red failure in the trace
-// const isVisible = async (locator, timeout = 5000) => {
-//   const end = Date.now() + timeout;
-//   while (Date.now() < end) {
-//     if (await locator.isVisible().catch(() => false)) return true;
-//     await new Promise((r) => setTimeout(r, 250));
-//   }
-//   return false;
-// };
-
-// test('pizzaboyz order flow', async ({ page }) => {
-//   await page.goto('https://pizzaboyz.com.au/');
-
-//   // ---- Open ordering site (popup) ----
-//   const popupPromise = page.waitForEvent('popup');
-//   await page.getByRole('link', { name: 'Order Now' }).first().click();
-//   const shop = await popupPromise;
-//   await shop.waitForLoadState('domcontentloaded');
-//   await shop.bringToFront();
-
-//   // ---- Order type popup: click PickUp INSIDE the popup (page also has a PickUp toggle behind it) ----
-//   const popupText = shop.getByText(/select one of the order types/i).first();
-
-//   if (await isVisible(popupText, 20000)) {
-//     const popupBox = shop
-//       .locator('div')
-//       .filter({ has: shop.getByRole('button', { name: 'PickUp', exact: true }) })
-//       .filter({ hasText: /select one of the order types/i })
-//       .last();
-
-//     await popupBox.getByRole('button', { name: 'PickUp', exact: true }).click();
-//     await popupText.waitFor({ state: 'hidden', timeout: 5000 });
-//   } else {
-//     console.log('Order type popup did not appear, continuing');
-//   }
-
-//   // ---- Schedule (Tomorrow), only if the site asks for it ----
-//   const tomorrow = shop.getByText(/^tomorrow$/i).first();
-//   if (await isVisible(tomorrow, 3000)) {
-//     await tomorrow.click();
-//     const slot = shop.getByText(TIME).first();
-//     if (await isVisible(slot, 3000)) await slot.click();
-//     const confirmSchedule = shop.getByRole('button', { name: /confirm schedule/i }).first();
-//     if (await isVisible(confirmSchedule, 3000)) await confirmSchedule.click();
-//   } else {
-//     console.log('No schedule option, continuing');
-//   }
-
-//   // ---- Collect categories (buttons), skipping Deals / Offers / Most liked ----
-//   const btnLoc = shop.getByRole('button');
-//   const btnCount = Math.min(await btnLoc.count(), 60);
-//   const categories = [];
-//   for (let i = 0; i < btnCount; i++) {
-//     const btn = btnLoc.nth(i);
-//     if (!(await btn.isVisible().catch(() => false))) continue;
-//     const text = (await btn.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
-//     if (!text || text.length > 30 || /\$/.test(text)) continue;
-//     if (BAD.test(text) || NOT_CATEGORY.test(text)) continue;
-//     if (!categories.includes(text)) categories.push(text);
-//   }
-//   console.log('Categories found:', categories);
-//   if (categories.length === 0) categories.push(null); // no categories: use what is on screen
-
-//   // ---- Pick first category, then first item on screen that is not a deal/offer ----
-//   const addToCart = shop.getByRole('button', { name: /add to cart/i }).first();
-//   const items = shop.getByRole('link').filter({ hasText: /\$\s*\d/ });
-//   const viewportHeight = shop.viewportSize()?.height ?? 720;
-//   const tried = [];
-//   let added = false;
-
-//   for (const category of categories.slice(0, 8)) {
-//     if (added) break;
-
-//     if (category) {
-//       try {
-//         await shop.getByRole('button', { name: category, exact: true }).first().click({ timeout: 3000 });
-//       } catch {
-//         tried.push(`[${category}] -> category click failed`);
-//         continue;
-//       }
-//       await shop.waitForTimeout(1000); // let the page scroll to that category
-//     }
-
-//     // items currently on screen (the clicked category scrolls into view)
-//     const count = Math.min(await items.count(), 60);
-//     const onScreen = [];
-//     for (let i = 0; i < count && onScreen.length < 6; i++) {
-//       const box = await items.nth(i).boundingBox().catch(() => null);
-//       if (box && box.y >= 0 && box.y + box.height <= viewportHeight) onScreen.push(i);
-//     }
-//     if (onScreen.length === 0) tried.push(`[${category}] -> no priced items on screen`);
-
-//     for (const i of onScreen) {
-//       const item = items.nth(i);
-//       const label = (await item.innerText().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 50);
-
-//       // only the item's own text is checked for deal/offer
-//       if (BAD.test(label)) {
-//         tried.push(`[${category}] #${i} "${label}" -> skipped (deal/offer)`);
-//         continue;
-//       }
-//       try {
-//         await item.click({ timeout: 3000 });
-//       } catch {
-//         tried.push(`[${category}] #${i} "${label}" -> click failed`);
-//         continue;
-//       }
-//       if (!(await isVisible(addToCart, 4000))) {
-//         tried.push(`[${category}] #${i} "${label}" -> no "Add to Cart" appeared`);
-//         await shop.keyboard.press('Escape');
-//         continue;
-//       }
-//       console.log(`picked [${category}] "${label}"`);
-//       added = true;
-//       break;
-//     }
-//   }
-
-//   if (!added) console.log('TRIED:\n' + tried.join('\n'));
-//   expect(added, 'no non-deal menu item opened').toBeTruthy();
-
-//   // ---- Add-on (e.g. extra cheese), first one if any ----
-//   const addOn = shop
-//     .getByRole('button', { name: /^add\b/i })
-//     .filter({ hasNotText: /add to cart/i })
-//     .first();
-//   if (await isVisible(addOn, 1500)) await addOn.click();
-
-//   // ---- Required choices (size etc.): first option in each radio group ----
-//   const groups = await shop
-//     .locator('input[type=radio]')
-//     .evaluateAll((els) => [...new Set(els.map((e) => e.name))])
-//     .catch(() => []);
-//   for (const g of groups) {
-//     await shop.locator(`input[type=radio][name="${g}"]`).first().check({ force: true }).catch(() => {});
-//   }
-
-//   await addToCart.click();
-//   await shop.getByRole('button', { name: /open cart/i }).click();
-//   await shop.getByRole('link', { name: /checkout/i }).click();
-
-//   // ---- Guest checkout, only if the login/guest screen appears ----
-//   const guestLink = shop.getByRole('link', { name: /order as guest/i }).first();
-//   if (await isVisible(guestLink, 8000)) {
-//     await guestLink.click();
-
-//     await shop.getByRole('textbox', { name: 'First Name' }).fill('Tester');
-//     await shop.getByRole('textbox', { name: 'Last Name' }).fill('tester');
-//     await shop.getByRole('textbox', { name: /email/i }).fill(process.env.TEST_EMAIL ?? 'test@example.com');
-//     await shop.locator('#phoneNo').fill(process.env.TEST_PHONE ?? '9824790012');
-//     await shop.getByRole('button', { name: /confirm as guest/i }).click();
-//   }
-
-//   // ---- Stripe card (iframe name changes every run, so match the prefix) ----
-//   const stripeIframe = shop.locator('iframe[name^="__privateStripeFrame"]').first();
-//   if (await isVisible(stripeIframe, 15000)) {
-//     const stripe = shop.frameLocator('iframe[name^="__privateStripeFrame"]').first();
-//     await stripe.getByRole('textbox', { name: 'Card number' }).fill('4242 4242 4242 4242');
-//     await stripe.getByRole('textbox', { name: 'Expiration date' }).fill('04 / 44');
-//     await stripe.getByRole('textbox', { name: 'Security code' }).fill('123');
-
-//     await shop.getByRole('button', { name: /confirm and make payment/i }).click();
-//   } else {
-//     console.log('Stripe form did not appear');
-//   }
-// });
-
 import { test, expect } from '@playwright/test';
 import { stores } from '../stores.js';
 
 const BAD = /deal|offer|most liked/i;
+const OUT_OF_STOCK = /out of stock|sold out|unavailable/i; // FIX: never pick these items
 const NOT_CATEGORY = /^(log ?in|sign ?(in|up)|pick ?up|delivery|dine ?in|call|directions|hours|book|home|contact|about|cart|open cart|checkout|skip|add|x add|confirm|today|tomorrow|search|close|menu|schedule|more info)/i;
 const STRIPE_FRAME = 'iframe[name^="__privateStripeFrame"]:not([aria-hidden="true"])';
 
@@ -188,13 +16,15 @@ const isVisible = async (locator, timeout = 5000) => {
   return false;
 };
 
-// Index of the first item that is not under a deal/offer section (-1 if none)
+// Index of the first item that is not under a deal/offer section and is in stock (-1 if none)
 const pickIndex = (items) =>
-  items.evaluateAll((els, src) => {
+  items.evaluateAll((els, [src, oosSrc]) => {
     const bad = new RegExp(src, 'i');
+    const oos = new RegExp(oosSrc, 'i');
     const headings = [...document.querySelectorAll('h1,h2,h3,h4,h5,h6')];
     for (let i = 0; i < els.length; i++) {
       const el = els[i];
+      if (oos.test(el.innerText || '')) continue; // FIX: skip out of stock
       let text = `${el.innerText} ${el.getAttribute('href') ?? ''}`;
       let n = el;
       for (let up = 0; up < 4 && n && n !== document.body; up++, n = n.parentElement) {
@@ -210,20 +40,22 @@ const pickIndex = (items) =>
       return i;
     }
     return -1;
-  }, BAD.source);
+  }, [BAD.source, OUT_OF_STOCK.source]);
 
 // Fallback: first item fully on screen whose own text/link is not deal/offer
 const pickOnScreen = (items) =>
-  items.evaluateAll((els, src) => {
+  items.evaluateAll((els, [src, oosSrc]) => {
     const bad = new RegExp(src, 'i');
+    const oos = new RegExp(oosSrc, 'i');
     for (let i = 0; i < els.length; i++) {
       const r = els[i].getBoundingClientRect();
       if (!r.width || !r.height || r.top < 0 || r.bottom > window.innerHeight) continue;
+      if (oos.test(els[i].innerText || '')) continue; // FIX: skip out of stock
       if (bad.test(`${els[i].innerText} ${els[i].getAttribute('href') ?? ''}`)) continue;
       return i;
     }
     return -1;
-  }, BAD.source);
+  }, [BAD.source, OUT_OF_STOCK.source]);
 
 for (const store of stores) {
   test(`order flow: ${store.name}`, async ({ page }) => {
@@ -255,10 +87,86 @@ for (const store of stores) {
     }
     await shop.bringToFront();
 
+    // ---- FIX: new-format popup ("We're closed right now" / "How would you like your order" / "When do you want it?") ----
+    // Safe to call any time. Returns true if the popup was shown and handled.
+    const newPopupText = shop
+      .getByText(/we.re closed right now|how would you like your order|when do you want it/i)
+      .first();
+
+    const handleNewPopup = async (waitMs = 1000) => {
+      if (!(await isVisible(newPopupText, waitMs))) return false;
+      console.log(`[${store.name}] new-format order popup shown`);
+
+      const asap = shop.getByRole('button', { name: /pickup\s*·\s*as soon as possible/i }).first();
+      if (await isVisible(asap, 1500)) {
+        // Store open
+        await asap.click();
+      } else {
+        // Store closed: Later -> Tomorrow -> first time slot -> "Choose a time"
+        const later = shop.getByRole('button', { name: 'Later', exact: true }).first();
+        if (await isVisible(later, 1500)) await later.click({ timeout: 2000 }).catch(() => {});
+
+        const tomorrowBtn = shop.getByRole('button', { name: /^tomorrow/i }).first();
+        if (await isVisible(tomorrowBtn, 2000)) await tomorrowBtn.click({ timeout: 2000 }).catch(() => {});
+
+        const popupSlot = shop
+          .getByRole('button', { name: /^\d{1,2}(:\d{2})?\s?[ap]m$/i })
+          .locator('visible=true')
+          .first();
+        if (await isVisible(popupSlot, 6000)) {
+          await popupSlot.click();
+          console.log(`[${store.name}] picked a time slot`);
+        } else {
+          console.log(`[${store.name}] no time slots found`);
+        }
+
+        // FIX: after picking a time, the popup's own "Choose a time" button must be clicked.
+        // "last" = the one inside the popup (the page behind also has "Choose a time" buttons)
+        let confirmed = false;
+        const chooseBtn = shop.getByRole('button', { name: /^choose a time$/i }).last();
+        if (await isVisible(chooseBtn, 3000)) {
+          await expect(chooseBtn).toBeEnabled({ timeout: 3000 }).catch(() => {});
+          if (await chooseBtn.isEnabled().catch(() => false)) {
+            console.log(`[${store.name}] confirming schedule via "Choose a time"`);
+            await chooseBtn.click({ timeout: 3000 }).catch(() => {});
+            confirmed = true;
+          }
+        }
+
+        // Fallback: a button reading "Pickup · Tomorrow 4:15 pm"
+        if (!confirmed) {
+          const scheduledBtn = shop
+            .getByRole('button', { name: /pickup\s*·\s*(today|tomorrow|mon|tue|wed|thu|fri|sat|sun)/i })
+            .last();
+          if (await isVisible(scheduledBtn, 3000)) {
+            const label = ((await scheduledBtn.innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim();
+            console.log(`[${store.name}] confirming schedule via "${label}"`);
+            await scheduledBtn.click({ timeout: 3000 }).catch(() => {});
+          }
+        }
+      }
+
+      const closed = await newPopupText
+        .waitFor({ state: 'hidden', timeout: 6000 })
+        .then(() => true)
+        .catch(() => false);
+      if (!closed) {
+        console.log(`[${store.name}] popup still open, using "View the menu"`);
+        const viewMenu = shop.getByRole('button', { name: /view the menu|just browse the menu/i }).first();
+        if (await isVisible(viewMenu, 1000)) await viewMenu.click().catch(() => {});
+        await newPopupText.waitFor({ state: 'hidden', timeout: 3000 }).catch(() => {});
+      }
+      return true;
+    };
+
+    const newPopupHandled = await handleNewPopup(4000);
+
     // ---- PickUp, only if present ----
     // Some sites show a popup with PickUp while the page behind also has a PickUp toggle,
     // so click the one INSIDE the popup when the popup is there.
-    if (await isVisible(orderTypeMsg(shop), 10000)) {
+    if (newPopupHandled) {
+      // new-format popup already handled above, nothing to do here
+    } else if (await isVisible(orderTypeMsg(shop), 10000)) {
       const popupBox = shop
         .locator('div')
         .filter({ has: pickUpBtn(shop) })
@@ -292,9 +200,13 @@ for (const store of stores) {
     }
 
     // ---- Find priced menu items ----
+    // When the store has no itemSelector, also accept the new-format menu layout (items are not links there)
     const allItems = store.itemSelector
       ? shop.locator(store.itemSelector)
-      : shop.getByRole('link').filter({ hasText: /\$\s*\d/ });
+      : shop
+          .getByRole('link')
+          .filter({ hasText: /\$\s*\d/ })
+          .or(shop.locator('[id^="menu-"] .grid > li .flex.min-w-0').filter({ hasText: /\$\s*\d/ }));
     await allItems.first().waitFor({ timeout: 15000 });
 
     let goodIndex = await pickIndex(allItems);
@@ -327,6 +239,11 @@ for (const store of stores) {
     expect(goodIndex, 'no non-deal item found').toBeGreaterThanOrEqual(0);
     await allItems.nth(goodIndex).click();
 
+    // FIX: the schedule popup can appear when an item is clicked: set it, then re-open the item
+    if (await handleNewPopup(1500)) {
+      await allItems.nth(goodIndex).click().catch(() => {});
+    }
+
     // ---- Add-on (first one, if any) ----
     const addOn = shop
       .getByRole('button', { name: /^add\b/i })
@@ -343,13 +260,24 @@ for (const store of stores) {
       await shop.locator(`input[type=radio][name="${g}"]`).first().check({ force: true }).catch(() => {});
     }
 
-    await shop.getByRole('button', { name: /add to cart/i }).first().click();
+    // FIX: popup can also appear around Add to cart / Open cart / Checkout
+    await handleNewPopup(800);
+    const addToCartBtn = shop.getByRole('button', { name: /add to cart/i }).first();
+    await addToCartBtn.click();
+    if (await handleNewPopup(1200)) {
+      if (await isVisible(addToCartBtn, 1500)) await addToCartBtn.click();
+    }
+
     await shop.getByRole('button', { name: /open cart/i }).first().click();
-    await shop
+    const checkoutEl = shop
       .getByRole('link', { name: /checkout/i })
       .or(shop.getByRole('button', { name: /checkout/i }))
-      .first()
-      .click();
+      .first();
+    await handleNewPopup(500);
+    await checkoutEl.click();
+    if (await handleNewPopup(1200)) {
+      await checkoutEl.click().catch(() => {});
+    }
 
     // ---- Checkout: guest or login, whichever the site/credentials allow ----
     const prefix = store.loginEnv ?? 'TEST';

@@ -100,9 +100,22 @@ for (const store of stores) {
           console.log(`[${store.name}] no time slots found`);
         }
 
-        // After a slot is chosen the confirm button reads e.g. "Pickup · Tomorrow 4:30 pm"
         let confirmed = false;
-        if (await isVisible(scheduledBtn, 4000)) {
+
+        // FIX: after a slot is picked, the popup's own "Choose a time" button must be clicked.
+        // "last" = the one inside the popup (the page behind also has "Choose a time" buttons/links)
+        const chooseBtn = shop.getByRole('button', { name: /^choose a time$/i }).last();
+        if (await isVisible(chooseBtn, 3000)) {
+          await expect(chooseBtn).toBeEnabled({ timeout: 3000 }).catch(() => {});
+          if (await chooseBtn.isEnabled().catch(() => false)) {
+            console.log(`[${store.name}] confirming schedule via "Choose a time"`);
+            await chooseBtn.click({ timeout: 3000 }).catch(() => {});
+            confirmed = true;
+          }
+        }
+
+        // After a slot is chosen the confirm button can also read e.g. "Pickup · Tomorrow 4:30 pm"
+        if (!confirmed && (await isVisible(scheduledBtn, 4000))) {
           await expect(scheduledBtn).toBeEnabled({ timeout: 3000 }).catch(() => {});
           const label = ((await scheduledBtn.innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim();
           console.log(`[${store.name}] confirming schedule via "${label}"`);
@@ -283,15 +296,32 @@ for (const store of stores) {
     const pass = process.env[`${prefix}_PASSWORD`];
     const wantsGuest = store.checkout === 'guest' || (store.checkout !== 'login' && !(phone && pass));
 
+    // FIX: the "Almost there" popup (Log in / Create an account / Continue as guest).
+    // Its buttons may not be real role=button, so also match by text. "last" = the one in the popup.
+    const almostThere = shop.getByText(/almost there/i).first();
     const guestBtn = shop
       .getByRole('button', { name: /continue as guest|order as guest/i })
       .or(shop.getByRole('link', { name: /continue as guest|order as guest/i }))
-      .first();
+      .or(shop.getByText(/^\s*(continue|order) as guest\s*$/i))
+      .last();
     const password = shop.locator('input[type=password]').first();
 
-    if (wantsGuest && (await isVisible(guestBtn, 8000))) {
-      await guestBtn.click();
+    // FIX: wait for the "Almost there" popup, then take the path we want inside it
+    if (await isVisible(almostThere, 8000)) {
+      console.log(`[${store.name}] "Almost there" popup shown, wantsGuest=${wantsGuest}`);
+      if (wantsGuest) {
+        await guestBtn.click({ timeout: 5000 });
+      } else {
+        const popupLogin = shop
+          .getByRole('button', { name: /^log ?in$/i })
+          .or(shop.getByText(/^\s*log ?in\s*$/i))
+          .last();
+        await popupLogin.click({ timeout: 5000 });
+        await password.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+      }
+    }
 
+    if (wantsGuest && (await isVisible(shop.getByRole('textbox', { name: /first name/i }), 8000))) {
       const guestEmail = process.env.TEST_EMAIL ?? 'test@example.com';
       const guestPhone = process.env.TEST_PHONE ?? '0412 345 678';
 
